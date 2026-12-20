@@ -1,47 +1,82 @@
-# Maritime Commercial Analytics: Dry Bulk TCE Forecasting
+# Maritime Commercial Analytics: Dry Bulk TCE Forecasting (Team Project)
 
-A data engineering and predictive analytics pipeline designed to forecast Time Charter Equivalent (TCE) rates across Capesize, Panamax, and Supramax asset classes. By integrating simulated historical voyage financials with macro-level market indicators, this project provides a structured framework for evaluating commercial vessel deployment.
+A 3-person group project building a SQL-to-Python forecasting pipeline and Power BI dashboard to estimate **Time Charter Equivalent (TCE)** daily vessel returns across **Capesize**, **Panamax**, and **Supramax** dry bulk shipping classes.
+
+> **Data Note:** All voyage financials and market series in `data/` are **synthetic datasets** (`1,865` simulated voyages across 50 vessels and 5 trade routes, 2021–2023) created to mirror realistic dry bulk shipping behavior.
+
+---
 
 ### Executive Summary
 
-Standard commercial maritime operations often rely on lagged metrics to price voyages. This architecture addresses this by modeling the mathematical relationship between the Baltic Dry Index (BDI) and vessel-specific profitability. Utilizing an XGBoost regression model trained on synthetic data designed to accurately reflect real-world shipping dynamics, the pipeline estimates daily returns. It enforces strict temporal validation to ensure the forecasts reflect realistic market conditions. The resulting data is written back to a relational warehouse and served through a centralized BI layer for commercial review.
+This project links a relational PostgreSQL star schema (`sql/schema.sql`), an analytical reporting view (`sql/analytical_views.sql`), an **XGBoost** regression pipeline (`scripts/1_freight_rate_forecasting.ipynb`), and a Power BI dashboard (`dashboard/maritime_commercial_dashboard.pbix`).
 
-### Technical Architecture
+Using a **strict chronological 80/20 train-test split** (sorted by `start_date`) to prevent temporal leakage, the model achieves on the unseen final 20% test set:
+* **R²:** `0.8613`
+* **MAE:** `$14,755.20 / day`
 
-**Relational Data Engineering**
-The foundation of the project is a PostgreSQL data warehouse designed to enforce referential integrity. Raw commercial data is ingested into a normalized star schema defined in `sql/schema.sql`. To optimize downstream performance, aggregations and metric calculations are decoupled from the raw data layer using analytical reporting views stored in `sql/analytical_views.sql`. This abstraction reduces the computational load on the business intelligence environment.
+### Important Note on `dataset_split`
+When predictions are written back to `predicted_voyage_financials`, **all 1,865 voyages are preserved** with a `dataset_split` column:
+* `'train'` — first 80% chronological voyages (in-sample fit)
+* `'test'` — final 20% unseen voyages (strictly out-of-sample)
 
-**Predictive Pipeline**
-The forecasting engine leverages Python and gradient boosted trees to estimate daily profitability. Initial exploratory data analysis utilizing Seaborn explores the elasticity between BDI fluctuations and TCE variance by vessel class. The XGBoost pipeline, located in `scripts/1_freight_rate_forecasting.ipynb`, enforces strict chronological train-test splits following the standard 80-20 machine learning rule. This temporal validation supports out-of-sample reliability, evaluating the model on its ability to forecast future market states rather than interpolating historical noise. Model outputs are then exported back to the `predicted_voyage_financials` table in the PostgreSQL warehouse. Throughout the development cycle, standard engineering etiquette was maintained, including clean Git commit histories, modular script design, and reproducible environment management.
+The headline `R² = 0.8613` and `MAE = $14,755.20/day` are strictly out-of-sample (`dataset_split = 'test'`). The Power BI overview below displays all voyages and can be filtered to `dataset_split = 'test'`.
 
-### Commercial Intelligence & Visualization
+---
 
-The Power BI layer translates the predictive backend into actionable reporting, providing a clear reconciliation of model expectations versus market reality.
+### Dashboard Previews (Power BI)
 
-**Portfolio & Geographic Variance**
-The core interface tracks revenue execution across major discharge regions, including China, Europe, and India. It provides a side-by-side reconciliation of Actual TCE versus the model's Predicted TCE, allowing operators to identify regional pricing variations at a glance.
+**Portfolio & Geographic Overview**
+![Geographic Overview](dashboard/Screenshot%20(18).png)
 
-![Geographic Overview](Screenshot%20(18).png)
+**Asset-Class Filtering (Capesize Example: Actual $160.22K vs. Predicted $163.60K)**
+![Asset Class Filtering](dashboard/Screenshot%20(19).png)
 
-**Asset-Specific Deep Dives**
-Dynamic cross-filtering allows teams to isolate performance by individual vessel classes. Isolating the Capesize fleet, for instance, recalculates the geographic matrix and top-line KPI cards, displaying an Actual TCE of $160.22K against a Predicted TCE of $163.60K.
+**Market Cycle Trend (Average Daily TCE, 2021–2023)**
+![Market Cycle Trends](dashboard/Screenshot%20(20).png)
 
-![Asset Class Filtering](Screenshot%20(19).png)
+---
 
-**Market Cycle Tracking**
-Custom temporal DAX measures map macro-level market cycles to identify shifts in freight pricing. This visualization tracks long-term trends, including the peak in average daily TCE during the 2022 trading year prior to the subsequent market correction.
+### Repository Structure
 
-![Market Cycle Trends](Screenshot%20(20).png)
+* `data/` — Synthetic CSV dataset (`dim_vessels.csv`, `dim_routes.csv`, `fact_market_data.csv`, `fact_voyages.csv`).
+* `sql/schema.sql` — PostgreSQL star schema definitions (primary & foreign keys).
+* `sql/analytical_views.sql` — Reporting view `vw_voyage_profitability` (computes revenue, voyage costs, fixed OPEX, net profit, and `tce_per_day`).
+* `scripts/load_data_to_postgres.py` — One-command loader that creates tables, imports `data/*.csv`, and builds the reporting view.
+* `scripts/1_freight_rate_forecasting.ipynb` — Exploratory analysis, chronological XGBoost training, and prediction write-back with `dataset_split`.
+* `dashboard/` — Power BI workbook (`maritime_commercial_dashboard.pbix`) and preview screenshots (`Screenshot (18–20).png`).
+* `.env.example` — Template for `DATABASE_URL` (no credentials are committed to Git).
+* `requirements.txt` — Python dependencies.
 
-### Repository Map
+---
 
-*   **`dashboard/maritime_commercial_dashboard.pbix`** – Core BI interface and custom DAX measures.
-*   **`scripts/1_freight_rate_forecasting.ipynb`** – ML pipeline and statistical diagnostics.
-*   **`sql/schema.sql`** – Database initialization and structural definitions.
-*   **`sql/analytical_views.sql`** – Pre-aggregated reporting views for the BI layer.
-*   **`requirements.txt`** – Python environment dependencies.
+### Setup & How to Reproduce
 
-### Project Team  
-**Nikoletta Moirouli**  
-**Ioannis Andronidis**  
-**Charalambos Balachamis**  
+1. **Create and activate a virtual environment:**
+   ```bash
+   python -m venv .venv
+   # Windows (PowerShell):
+   .venv\Scripts\Activate.ps1
+   # macOS / Linux:
+   source .venv/bin/activate
+   ```
+2. **Install dependencies:**
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. **Configure PostgreSQL (optional — notebook also runs directly from `data/*.csv`):**
+   ```bash
+   cp .env.example .env
+   # Edit .env with your local PostgreSQL username, password, host, and database name
+   python scripts/load_data_to_postgres.py
+   ```
+4. **Run the forecasting notebook:**
+   Open `scripts/1_freight_rate_forecasting.ipynb` in Jupyter or VS Code and run all cells top-to-bottom.
+   * If `DATABASE_URL` is set and reachable, the notebook queries `vw_voyage_profitability` and writes predictions back to `predicted_voyage_financials`.
+   * If PostgreSQL is not running locally, it automatically loads `data/*.csv` and replicates the exact SQL view logic in pandas (saving predictions to `data/predicted_voyage_financials.csv` locally).
+
+---
+
+### Project Team
+* **Nikoletta Moirouli**
+* **Ioannis Andronidis**
+* **Charalambos Balachamis**

@@ -1,7 +1,12 @@
 .env
+.venv/
+venv/
 __pycache__/
 .ipynb_checkpoints/
-*.csv
 *.xlsx
 .DS_Store
-venv/
+Thumbs.db
+
+# Ignore stray root CSVs, but KEEP the synthetic dataset in data/
+*.csv
+!data/*.csv

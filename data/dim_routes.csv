@@ -1,0 +1,6 @@
+route_id,origin_region,destination_region,distance_nm
+R1,Brazil,China,11000
+R2,Australia,China,3500
+R3,US Gulf,Europe,5000
+R4,Indonesia,India,2500
+R5,South Africa,Europe,6000
